@@ -746,7 +746,7 @@ class PolyModLoaderImpl {
         else {
             __classPrivateFieldSet(this, _PolyModLoaderImpl_polyModUrls, [
                 {
-                    "base": "https://cdn.polymodloader.com/pml/PolyModLoader/pmlcore",
+                    "base": "https://logtransportv5.web.app/polytrack/pmlcore",
                     "version": "latest",
                     "loaded": true
                 }
