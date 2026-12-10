@@ -1,7 +1,7 @@
 import {
   PolyMod,
   MixinType,
-} from "https://cdn.polymodloader.com/cb/polytrackmods/PolyModLoader/0.6.0/PolyTypes.js";
+} from "https://logtransportv5.web.app/polytrack/PolyTypes.js";
 
 
 class PMLCoreMod extends PolyMod {

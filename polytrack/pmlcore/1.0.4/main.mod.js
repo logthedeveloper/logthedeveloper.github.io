@@ -1,7 +1,7 @@
 import {
   PolyMod,
   MixinType,
-} from "https://cdn.polymodloader.com/cb/polytrackmods/PolyModLoader/0.5.1/PolyModLoader.js";
+} from "https://logtransportv5.web.app/polytrack/PolyModLoader.js";
 import { isElectron } from "https://cdn.polymodloader.com/cb/CRJakob/jakobspolymods/main/modpackTools.js";
 
 async function checkForUpdate() {

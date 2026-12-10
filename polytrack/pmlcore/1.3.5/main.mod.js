@@ -1,7 +1,7 @@
 import {
   PolyMod,
   MixinType
-} from "https://cdn.polymodloader.com/cb/polytrackmods/PolyModLoader/0.6.2/PolyTypes.js";
+} from "https://logtransportv5.web.app/polytrack/PolyTypes.js";
 
 // [{"base":"http://localhost:8000","version":"latest","loaded":true}]
 class PolyLibrary {

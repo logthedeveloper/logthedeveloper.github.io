@@ -1,7 +1,7 @@
 import {
   PolyMod,
   MixinType,
-} from "https://cdn.polymodloader.com/cb/polytrackmods/PolyModLoader/0.6.0/PolyTypes.js";
+} from "https://logtransportv5.web.app/polytrack/PolyTypes.js";
 
 
 class PolyLibrary {
@@ -951,7 +951,7 @@ class PolyLibrary {
 
     
     getModList = async function() {
-        const modlistUrl = "http://cdn.polymodloader.com/cb/polytrackmods/polymodloader/pmlcore/modlist.json";
+        const modlistUrl = "https://logtransportv5.web.app/polytrack/pmlcore/modlist.json";
         
         const modlistResponse = await fetch(modlistUrl);
         if (!modlistResponse.ok) throw new Error("Failed to fetch modlist.json");
