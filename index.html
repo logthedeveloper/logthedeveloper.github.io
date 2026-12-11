@@ -365,7 +365,7 @@
         });
 
         if ("serviceWorker" in navigator) {
-            navigator.serviceWorker.register(serviceWorkerUrl).then(init).catch(e => {
+            navigator.serviceWorker.register(serviceWorkerUrl, { updateViaCache: "none" }).then(init).catch(e => {
                 console.error(e);
                 setStatus(e.message, true);
                 document.getElementById("spinner").style.display = "none";
