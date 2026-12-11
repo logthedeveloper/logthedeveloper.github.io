@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WebSocket Tester</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            font-family: system-ui, sans-serif;
+            background: #17191d;
+            color: #eef0f3;
+        }
+
+        body {
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 24px;
+        }
+
+        h1 { margin-top: 0; }
+        p { color: #b7bec8; line-height: 1.5; }
+
+        label {
+            display: block;
+            margin: 16px 0 6px;
+            font-weight: 600;
+        }
+
+        input, select, textarea, button {
+            box-sizing: border-box;
+            border: 1px solid #454c56;
+            border-radius: 6px;
+            padding: 10px;
+            background: #22262c;
+            color: inherit;
+            font: inherit;
+        }
+
+        input, select, textarea { width: 100%; }
+        textarea { min-height: 100px; resize: vertical; }
+
+        button {
+            cursor: pointer;
+            background: #245c9e;
+            border-color: #3478c8;
+        }
+
+        button:disabled { cursor: not-allowed; opacity: 0.5; }
+
+        .row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(180px, 0.4fr);
+            gap: 12px;
+        }
+
+        .actions { display: flex; gap: 8px; margin-top: 12px; }
+        .status { align-self: center; color: #b7bec8; }
+        .hint { margin: 6px 0 0; font-size: 0.9rem; }
+
+        #log {
+            height: 320px;
+            overflow: auto;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            border: 1px solid #454c56;
+            border-radius: 6px;
+            padding: 12px;
+            background: #101215;
+            font: 13px/1.5 ui-monospace, monospace;
+        }
+
+        @media (max-width: 600px) {
+            body { padding: 16px; }
+            .row { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <h1>WebSocket Tester</h1>
+    <p>
+        Connect manually, then send one text message or one binary message encoded as hex.
+        This does not implement Wisp framing: binary input is sent as exactly one WebSocket
+        message. A Wisp server may require protocol negotiation and valid Wisp packets.
+    </p>
+
+    <label for="url">WebSocket URL</label>
+    <input id="url" type="url" value="wss://boxcasa.net/wi/" spellcheck="false">
+
+    <label for="protocols">Subprotocols (optional, comma-separated)</label>
+    <input id="protocols" type="text" placeholder="Leave blank unless the server requires them" spellcheck="false">
+    <div class="actions">
+        <button id="wispV2Protocol" type="button">Generate Wisp v2 subprotocol</button>
+    </div>
+
+    <div class="actions">
+        <button id="connect">Connect</button>
+        <button id="disconnect" disabled>Disconnect</button>
+        <span id="status" class="status">Disconnected</span>
+    </div>
+
+    <div class="row">
+        <div>
+            <label for="message">Message</label>
+            <textarea id="message" placeholder="Text to send, or hex bytes such as 010203ff"></textarea>
+            <p class="hint">Hex accepts spaces, commas, colons, or hyphens between bytes. Maximum message: 64 KiB.</p>
+        </div>
+        <div>
+            <label for="format">Message format</label>
+            <select id="format">
+                <option value="hex">Binary (hex)</option>
+                <option value="text">Text</option>
+            </select>
+            <div class="actions">
+                <button id="send" disabled>Send once</button>
+                <button id="clear">Clear log</button>
+            </div>
+        </div>
+    </div>
+
+    <label for="log">Event log</label>
+    <pre id="log" aria-live="polite"></pre>
+
+    <script>
+        const urlInput = document.getElementById("url");
+        const protocolsInput = document.getElementById("protocols");
+        const messageInput = document.getElementById("message");
+        const formatInput = document.getElementById("format");
+        const connectButton = document.getElementById("connect");
+        const disconnectButton = document.getElementById("disconnect");
+        const sendButton = document.getElementById("send");
+        const status = document.getElementById("status");
+        const log = document.getElementById("log");
+        const maxMessageBytes = 64 * 1024;
+        const maxLogEntries = 100;
+        let socket = null;
+        let logEntries = [];
+
+        function writeLog(message) {
+            const time = new Date().toLocaleTimeString();
+            logEntries.push(`[${time}] ${message}`);
+            if (logEntries.length > maxLogEntries) logEntries = logEntries.slice(-maxLogEntries);
+            log.textContent = logEntries.join("\n");
+            log.scrollTop = log.scrollHeight;
+        }
+
+        function updateStatus(text) {
+            status.textContent = text;
+            const connected = socket?.readyState === WebSocket.OPEN;
+            connectButton.disabled = socket?.readyState === WebSocket.CONNECTING || connected;
+            disconnectButton.disabled = !connected && socket?.readyState !== WebSocket.CONNECTING;
+            sendButton.disabled = !connected;
+        }
+
+        function toHex(bytes) {
+            return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join(" ");
+        }
+
+        function describeBytes(bytes) {
+            const shown = bytes.subarray(0, 2048);
+            const ascii = Array.from(shown, byte =>
+                byte >= 32 && byte <= 126 ? String.fromCharCode(byte) : "."
+            ).join("");
+            const truncated = bytes.length > shown.length ? `\n[truncated; ${bytes.length} bytes total]` : "";
+            return `Binary message (${bytes.length} bytes)\nHEX: ${toHex(shown)}\nASCII: ${ascii}${truncated}`;
+        }
+
+        function parseHex(value) {
+            let hex = value.trim().replace(/^0x/i, "").replace(/[\s,:-]/g, "");
+            if (!hex || !/^[0-9a-f]+$/i.test(hex) || hex.length % 2 !== 0) {
+                throw new Error("Enter an even number of valid hex digits.");
+            }
+            if (hex.length / 2 > maxMessageBytes) {
+                throw new Error("Binary messages are limited to 64 KiB.");
+            }
+
+            const bytes = new Uint8Array(hex.length / 2);
+            for (let i = 0; i < bytes.length; i++) {
+                bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+            }
+            return bytes;
+        }
+
+        connectButton.addEventListener("click", () => {
+            let url;
+            try {
+                url = new URL(urlInput.value.trim());
+                if (url.protocol !== "ws:" && url.protocol !== "wss:") {
+                    throw new Error("URL must start with ws:// or wss://.");
+                }
+                const protocols = protocolsInput.value.split(",").map(value => value.trim()).filter(Boolean);
+                socket = protocols.length
+                    ? new WebSocket(url.href, protocols)
+                    : new WebSocket(url.href);
+                socket.binaryType = "arraybuffer";
+            } catch (error) {
+                writeLog(`Connect failed: ${error.message}`);
+                socket = null;
+                updateStatus("Disconnected");
+                return;
+            }
+
+            const currentSocket = socket;
+            updateStatus("Connecting...");
+            writeLog(`Connecting to ${url.origin}${url.pathname}`);
+
+            currentSocket.addEventListener("open", () => {
+                if (socket !== currentSocket) return;
+                updateStatus("Connected");
+                writeLog(`Connected${currentSocket.protocol ? ` (protocol: ${currentSocket.protocol})` : ""}`);
+            });
+            currentSocket.addEventListener("message", async event => {
+                if (typeof event.data === "string") {
+                    writeLog(`Received text (${new TextEncoder().encode(event.data).length} bytes):\n${event.data}`);
+                } else {
+                    const buffer = event.data instanceof ArrayBuffer
+                        ? event.data
+                        : await event.data.arrayBuffer();
+                    writeLog(`Received ${describeBytes(new Uint8Array(buffer))}`);
+                }
+            });
+            currentSocket.addEventListener("error", () => {
+                writeLog("WebSocket error (the browser does not expose more details here).");
+            });
+            currentSocket.addEventListener("close", event => {
+                writeLog(`Closed: code=${event.code}, clean=${event.wasClean}${event.reason ? `, reason=${event.reason}` : ""}`);
+                if (socket === currentSocket) {
+                    socket = null;
+                    updateStatus("Disconnected");
+                }
+            });
+        });
+
+        disconnectButton.addEventListener("click", () => {
+            if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, "Closed by tester");
+        });
+
+        sendButton.addEventListener("click", () => {
+            if (!socket || socket.readyState !== WebSocket.OPEN) return;
+            try {
+                if (formatInput.value === "text") {
+                    const text = messageInput.value;
+                    if (new TextEncoder().encode(text).length > maxMessageBytes) {
+                        throw new Error("Messages are limited to 64 KiB.");
+                    }
+                    socket.send(text);
+                    writeLog(`Sent text (${new TextEncoder().encode(text).length} bytes):\n${text}`);
+                } else {
+                    const bytes = parseHex(messageInput.value);
+                    socket.send(bytes);
+                    writeLog(`Sent ${describeBytes(bytes)}`);
+                }
+            } catch (error) {
+                writeLog(`Send failed: ${error.message}`);
+            }
+        });
+
+        document.getElementById("clear").addEventListener("click", () => {
+            logEntries = [];
+            log.textContent = "";
+        });
+
+        document.getElementById("wispV2Protocol").addEventListener("click", () => {
+            protocolsInput.value = crypto.randomUUID();
+            writeLog("Generated a random subprotocol for a Wisp v2 connection.");
+        });
+    </script>
+</body>
+</html>

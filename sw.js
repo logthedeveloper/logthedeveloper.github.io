@@ -1,10 +1,22 @@
-// Scramjet service worker.
-// Loads the controller, which intercepts and routes proxied requests.
-// This file MUST be served from your site root so its scope covers the whole app.
-importScripts("/controller/controller.sw.js");
+importScripts("/vendor/scramjet/1.1.0/scramjet.all.js");
 
-addEventListener("fetch", (e) => {
-  if ($scramjetController.shouldRoute(e)) {
-    e.respondWith($scramjetController.route(e));
-  }
+const { ScramjetServiceWorker } = self.$scramjetLoadWorker();
+const scramjet = new ScramjetServiceWorker();
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(self.skipWaiting());
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+addEventListener("fetch", (event) => {
+  event.respondWith((async () => {
+    await scramjet.loadConfig();
+    if (scramjet.route(event)) {
+      return scramjet.fetch(event);
+    }
+    return fetch(event.request);
+  })());
 });
